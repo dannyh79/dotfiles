@@ -177,16 +177,19 @@ local servers = {
     end,
   },
 
-  pylsp = {
+  -- Python LSP
+  -- One ty client per service (nearest pyproject.toml): every service has its own
+  -- top-level `src`, so a single repo-root client resolves `src.*` to the wrong one.
+  -- ty adds the client root to first-party paths; services have no .venv, so point
+  -- at the cwd's .venv statically (nvim is opened at the repo root, same as ruff).
+  -- Static settings avoid racing ty's startup config pull.
+  ty = {
+    root_dir = function(bufnr, on_dir)
+      local root = vim.fs.root(bufnr, { 'pyproject.toml', 'uv.lock' })
+      if root then on_dir(root) end
+    end,
     settings = {
-      pylsp = {
-        plugins = {
-          pyflakes = { enabled = false },
-          pycodestyle = { enabled = false },
-          jedi_completion = { fuzzy = true },
-          jedi_definition = { follow_imports = true },
-        },
-      },
+      ty = { configuration = { environment = { python = vim.fn.getcwd() .. '/.venv' } } },
     },
     capabilities = capabilities,
   },
