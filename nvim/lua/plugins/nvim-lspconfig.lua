@@ -200,7 +200,11 @@ local servers = {
     settings = {
       ty = { configuration = { environment = { python = vim.fn.getcwd() .. '/.venv' } } },
     },
-    capabilities = capabilities,
+    -- Static registration puts the pull-diagnostic identifier in the public
+    -- server_capabilities (see LspPullOnReload below).
+    capabilities = vim.tbl_deep_extend('force', capabilities, {
+      textDocument = { diagnostic = { dynamicRegistration = false } },
+    }),
   },
 
   -- Python linter/formatter
@@ -224,6 +228,27 @@ return {
       vim.lsp.config[server] = config
       vim.lsp.enable(server)
     end
+
+    -- `:e!` re-pulls diagnostics with the old previousResultId; ty answers
+    -- "unchanged" and nvim shows nothing. Force a full pull on reload, under the
+    -- server's identifier so results land in the same namespace (no duplicates).
+    vim.api.nvim_create_autocmd('BufReadPost', {
+      group = vim.api.nvim_create_augroup('LspPullOnReload', { clear = true }),
+      callback = function(ev)
+        vim.defer_fn(function()
+          if not vim.api.nvim_buf_is_valid(ev.buf) then return end
+          for _, c in ipairs(vim.lsp.get_clients({ bufnr = ev.buf, method = 'textDocument/diagnostic' })) do
+            local provider = c.server_capabilities.diagnosticProvider
+            if provider then
+              c:request('textDocument/diagnostic', {
+                identifier = provider.identifier,
+                textDocument = vim.lsp.util.make_text_document_params(ev.buf),
+              }, vim.lsp.diagnostic.on_diagnostic, ev.buf)
+            end
+          end
+        end, 200)
+      end,
+    })
 
     vim.diagnostic.config({
       virtual_text = {
